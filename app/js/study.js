@@ -247,7 +247,8 @@ function lessonQuestion(item) {
 }
 
 /** The daily test: due items first (saved ahead of the rest), then new words, a few sentences, and up to
- *  2 questions Claude wrote about recent classes. The saved drill: only saved words and sentences. */
+ *  2 questions Claude wrote about recent classes. Another test the same day moves on: what was already asked
+ *  today comes last, only to fill it up. The saved drill: only saved words and sentences. */
 export function buildQuiz(mode = "daily", now = Date.now()) {
   const length = data.settings.length || 10;
   const words = Object.values(data.words);
@@ -264,23 +265,32 @@ export function buildQuiz(mode = "daily", now = Date.now()) {
     return shuffle(questions);
   }
 
+  const today = startOfDay(now);
+  const askedToday = (t) => (t ?? 0) >= today;
   const done = new Set(data.doneItems);
-  const recent = Object.values(data.lessonItems).filter((q) => !done.has(q.id)).sort((a, b) => b.createdAt - a.createdAt);
+  const items = Object.values(data.lessonItems);
+  const recent = items.filter((q) => !done.has(q.id) && !askedToday(q.askedAt)).sort((a, b) => b.createdAt - a.createdAt);
   recent.slice(0, words.length >= 2 ? 2 : length).forEach((q) => questions.push(lessonQuestion(q)));
+  const laterTest = items.some((q) => askedToday(q.askedAt)) || words.some((w) => askedToday(w.lastAt)) || phrases.some((p) => askedToday(p.lastAt));
 
-  const dueLines = phrases.filter((p) => isDue(p, now)).sort(byDue);
+  const dueLines = phrases.filter((p) => isDue(p, now) && !askedToday(p.lastAt)).sort(byDue);
   const lineSlots = Math.min(dueLines.length, Math.max(1, Math.floor(length / 5)) + (dueLines[0]?.starred ? 1 : 0));
   dueLines.slice(0, lineSlots).forEach((p, i) => questions.push(phraseQuestion(p, phrases, words, i)));
 
   if (words.length < 2) return shuffle(questions);
   const slots = Math.max(0, length - questions.length);
-  const due = words.filter((w) => !isNew(w) && isDue(w, now)).sort(byDue);
+  const due = words.filter((w) => !isNew(w) && isDue(w, now) && !askedToday(w.lastAt)).sort(byDue);
   const newWords = words.filter(isNew).sort((a, b) => (a.starred ? 0 : 1) - (b.starred ? 0 : 1) || b.createdAt - a.createdAt);
   let picked = due.slice(0, slots);
-  picked = picked.concat(newWords.slice(0, Math.max(0, Math.min(Math.max(3, Math.floor(slots / 2)), slots - picked.length))));
+  // The first test of the day keeps room for what is due; a later one takes as many new words as fit.
+  const newQuota = laterTest ? slots : Math.max(3, Math.floor(slots / 2));
+  picked = picked.concat(newWords.slice(0, Math.max(0, Math.min(newQuota, slots - picked.length))));
   if (picked.length < slots) {
+    // Then the words practised longest ago, and only last the ones already asked today.
     const ids = new Set(picked.map((w) => w.id));
-    picked = picked.concat(words.filter((w) => !ids.has(w.id)).sort((a, b) => (a.lastAt ?? 0) - (b.lastAt ?? 0)).slice(0, slots - picked.length));
+    const order = (w) => (askedToday(w.lastAt) ? 1 : 0);
+    picked = picked.concat(words.filter((w) => !ids.has(w.id))
+      .sort((a, b) => order(a) - order(b) || (a.lastAt ?? 0) - (b.lastAt ?? 0)).slice(0, slots - picked.length));
   }
   picked.forEach((w, i) => questions.push(wordQuestion(w, words, i)));
   return shuffle(questions);
@@ -291,6 +301,7 @@ export function recordAnswer(question, correct) {
   if (question.retry) return;
   if (question.wordID && data.words[question.wordID]) review(data.words[question.wordID], correct);
   if (question.phraseID && data.phrases[question.phraseID]) review(data.phrases[question.phraseID], correct);
+  if (question.lessonItemID && data.lessonItems[question.lessonItemID]) data.lessonItems[question.lessonItemID].askedAt = Date.now();
   if (question.lessonItemID && correct && !data.doneItems.includes(question.lessonItemID)) data.doneItems.push(question.lessonItemID);
   save();
 }

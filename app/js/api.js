@@ -57,7 +57,15 @@ export async function token() {
   return (await renewing).accessToken;
 }
 
-/** Forgets this browser's sign-in (after the account was deleted). */
+/** Opens another account on this browser with the one-time token the server gave after an email code.
+ *  Returns the sign-in it replaced, so the server can bring that account's classes across. */
+export async function openAccount(tokenHash) {
+  const previous = session;
+  await auth("verify", { type: "magiclink", token_hash: tokenHash });
+  return previous;
+}
+
+/** Forgets this browser's sign-in (signing out, or after the account was deleted). */
 export function resetSession() {
   session = null;
   localStorage.removeItem(SESSION);

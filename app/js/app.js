@@ -1,5 +1,5 @@
 // Teacher's Pet on the web, for Android phones and any browser. Same server, classes and notes as the iPhone app.
-import { api, resetSession } from "./api.js";
+import { api, openAccount, resetSession } from "./api.js";
 import * as S from "./study.js";
 import { sampleClass } from "./sample.js";
 
@@ -19,6 +19,7 @@ const state = {
   wordsQuery: "",
   open: null,         // the word open in the list
   pendingEmail: null,
+  signIn: null,       // { email } once a sign-in code is on its way
   installPrompt: null,
   busy: false,
 };
@@ -232,6 +233,7 @@ function todayScreen() {
         <p class="soft small">${esc(statusLine(next))}</p>
       </a>` : ""}
     ${test}
+    ${state.me && !signedIn() ? signInCard() : ""}
     ${words.length ? wordsOfTheDayCard(words) : ""}
     ${state.error && !state.classes ? `<p class="note bad">${esc(state.error)}</p>` : ""}
   </section>`;
@@ -496,12 +498,44 @@ async function loadFriends() {
   render({ background: true });
 }
 
+// MARK: Signing in
+
+const EMAIL = "tp.email";
+const signedIn = () => Boolean(state.me?.profile?.email || state.me?.profile?.apple);
+const signedInAs = () => localStorage.getItem(EMAIL) || state.me?.profile?.email || "";
+
+function signInCard() {
+  if (state.signIn) {
+    return `<article class="card form sign-in">
+      ${eyebrow("Sign in")}
+      <p class="soft small">Code sent to ${esc(state.signIn.email)}.</p>
+      <form data-form="sign-in-code" class="inline"><input name="code" inputmode="numeric" maxlength="7" placeholder="6-digit code" required autocomplete="one-time-code"><button class="button small">Sign in</button></form>
+      <button class="link" data-act="sign-in-again">Use another email</button>
+    </article>`;
+  }
+  return `<article class="card form sign-in">
+    ${eyebrow("Sign in")}
+    <p class="soft small">With the email your class invites go to. Classes sent to it are added on their own, on any phone or computer.</p>
+    <form data-form="sign-in" class="inline"><input name="email" type="email" placeholder="you@example.com" required autocomplete="email"><button class="button small">Send code</button></form>
+  </article>`;
+}
+
+function accountCard() {
+  if (!state.me) return "";
+  if (!signedIn()) return signInCard();
+  return `<article class="card form">
+    ${eyebrow("Account")}
+    <div class="file-row"><span class="grow">${esc(signedInAs() || "Signed in with Apple")}</span><button class="link" data-act="sign-out">Sign out</button></div>
+  </article>`;
+}
+
 function settingsScreen() {
   const st = S.data.settings;
   const me = state.me;
   const emails = me?.mail?.emails ?? [];
   return `<section class="screen">
     <header class="screen-head"><h1>Settings</h1></header>
+    ${accountCard()}
     <form class="card form" data-form="rename">
       <label>Your name<span class="inline"><input name="name" value="${esc(me?.profile?.name ?? "")}" maxlength="60" placeholder="Shown to classmates"><button class="button small">Save</button></span></label>
     </form>
@@ -743,11 +777,23 @@ const actions = {
   },
   "remove-email": (email) => busy(async () => { await api.delete(`me/emails/${encodeURIComponent(email)}`); await sync(); }),
   install: async () => { const p = state.installPrompt; state.installPrompt = null; await p?.prompt(); render(); },
+  "sign-in-again": () => { state.signIn = null; render(); },
+  "sign-out": () => {
+    if (!confirm("Sign out? Your words and progress stay in this browser.")) return;
+    resetSession();
+    localStorage.removeItem(EMAIL);
+    state.me = null;
+    state.classes = null;
+    state.details = {};
+    render();
+    sync({ quiet: false });
+  },
   "delete-account": () => {
     if (!confirm("Delete your account? You leave every class and your friends lose you. This can't be undone.")) return;
     busy(async () => {
       await api.delete("me");
       resetSession();
+      localStorage.removeItem(EMAIL);
       localStorage.removeItem("tp.study.v1");
       location.replace(APP_URL);
       location.reload();
@@ -791,6 +837,27 @@ const forms = {
     state.pendingEmail = email;
     toast(`We sent a code to ${email}.`);
     await sync();
+  }),
+  "sign-in": (form) => busy(async () => {
+    const email = String(form.get("email")).trim().toLowerCase();
+    await api.post("sign-in", { email });
+    state.signIn = { email };
+    toast(`We sent a code to ${email}.`);
+    render();
+  }),
+  "sign-in-code": (form) => busy(async () => {
+    const { email } = state.signIn;
+    const res = await api.post("sign-in/confirm", { email, code: String(form.get("code")).trim() });
+    if (res.token_hash) {
+      // The address belongs to an account already: open it here, and bring this browser's classes into it.
+      const previous = await openAccount(res.token_hash);
+      if (previous?.accessToken) await api.post("me/merge", { previous_token: previous.accessToken }).catch(() => {});
+    }
+    localStorage.setItem(EMAIL, email);
+    state.signIn = null;
+    state.details = {};
+    toast(`Signed in as ${email}.`, "ok");
+    await sync({ quiet: false });
   }),
   "confirm-email": (form) => busy(async () => {
     await api.post("me/emails/confirm", { email: state.pendingEmail, code: String(form.get("code")).trim() });
@@ -839,6 +906,8 @@ document.addEventListener("submit", (event) => {
   const form = event.target;
   if (!form.dataset.form) return;
   event.preventDefault();
+  // Closes the keyboard, and lets the screen redraw once the form's work is done.
+  if (form.contains(document.activeElement)) document.activeElement.blur();
   forms[form.dataset.form]?.(new FormData(form), form);
 });
 document.addEventListener("change", (event) => {
