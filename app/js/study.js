@@ -314,10 +314,24 @@ loadVoices();
 window.speechSynthesis?.addEventListener?.("voiceschanged", loadVoices);
 
 /** Reads Chinese aloud with the device's best voice: Mandarin (zh-CN) or Cantonese (zh-HK). */
+/** Jyutping has tone numbers (keoi5); pinyin has tone marks. */
+const isJyutping = (reading) => /\d/.test(reading ?? "");
+
+/** True for words and sentences from a Cantonese class (their reading is Jyutping). */
+function isCantoneseLine(text) {
+  const line = text.trim();
+  for (const w of Object.values(data.words)) {
+    if (w.hanzi === line && isJyutping(w.pinyin)) return true;
+    if (w.exZh === line && isJyutping(w.exPy)) return true;
+  }
+  return Object.values(data.phrases).some((p) => p.zh === line && isJyutping(p.pinyin));
+}
+
 export function speak(text, { slow = false, cantonese = false } = {}) {
   const synth = window.speechSynthesis;
   if (!synth || !text) return;
   synth.cancel();
+  cantonese = cantonese || isCantoneseLine(text);
   const lang = cantonese ? "zh-HK" : "zh-CN";
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = lang;

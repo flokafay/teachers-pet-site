@@ -343,3 +343,5 @@ body.in-quiz .toast { bottom: 24px; }
 @media (min-width: 700px) {
   .screen { padding-top: 40px; }
 }
+.instructions { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 15px; margin-top: 14px; }
+.instructions textarea { font-weight: 400; resize: vertical; }

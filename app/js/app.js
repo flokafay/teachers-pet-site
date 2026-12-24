@@ -402,6 +402,8 @@ function materialsCard(c) {
     <label class="button ghost small file-pick">${icon.plus}Add slides, notes or photos
       <input type="file" accept=".pdf,.pptx,.docx,.txt,.md,image/*" data-change="upload" data-arg="${esc(c.id)}" multiple hidden></label>
     <p class="soft small">PDF, PowerPoint, Word, photos or text. The notes use them with the class transcript.</p>
+    <label class="instructions">How should the notes help?
+      <textarea data-change="instructions" data-arg="${esc(c.id)}" rows="2" maxlength="2000" placeholder="e.g. Teach me to read this in Cantonese">${esc(c.instructions ?? "")}</textarea></label>
   </article>`;
 }
 
@@ -418,6 +420,7 @@ function addScreen() {
       <label>Google Meet link<input name="meet" type="url" inputmode="url" placeholder="https://meet.google.com/abc-defg-hij"></label>
       <p class="soft small">A notetaker joins the call at the start time, listens and writes the notes. Leave it empty to make notes from the teacher's files.</p>
       <label>Name<input name="title" placeholder="Mandarin class" maxlength="200"></label>
+      <label>How should the notes help? <span class="soft">(optional)</span><textarea name="instructions" rows="2" maxlength="2000" placeholder="e.g. Teach me to read this in Cantonese"></textarea></label>
       <div class="two"><label>Day<input name="date" type="date" value="${date}" required></label><label>Starts<input name="time" type="time" value="${time}" required></label></div>
       <label>Length<select name="duration">${[30, 45, 60, 90, 120].map((m) => `<option value="${m}" ${m === 60 ? "selected" : ""}>${m} minutes</option>`).join("")}</select></label>
       <button class="button" ${state.busy ? "disabled" : ""}>Add the class</button>
@@ -822,6 +825,7 @@ const forms = {
       duration_minutes: Number(form.get("duration")),
       time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       context: S.data.settings.context,
+      instructions: (form.get("instructions") || "").trim(),
       bot_name: S.data.settings.botName || undefined,
     };
     if (meet) body.meet_url = meet;
@@ -872,6 +876,21 @@ const changes = {
   length: (el) => { S.data.settings.length = Number(el.value); S.save(); },
   context: (el) => { S.data.settings.context = el.value.trim(); S.save(); },
   botName: (el) => { S.data.settings.botName = el.value.trim(); S.save(); },
+  instructions: async (el) => {
+    const id = el.dataset.arg;
+    const text = el.value.trim();
+    await busy(async () => {
+      const c = await api.patch(`classes/${id}`, { instructions: text });
+      state.details[id] = { ...(state.details[id] ?? {}), ...c };
+      toast("Saved.", "ok");
+      if (c.status === "ready" && confirm("Write the notes again with these instructions?")) {
+        await api.post(`classes/${id}/notes`);
+        toast("Writing the notes. This takes a minute or two.");
+        await loadClass(id);
+        pollSoon();
+      }
+    });
+  },
   upload: async (el) => {
     const id = el.dataset.arg;
     const files = [...el.files];
