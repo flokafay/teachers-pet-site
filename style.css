@@ -1,0 +1,14 @@
+:root { --paper: #F4EEE1; --tile: #FFFDF7; --edge: #E3DACA; --ink: #1B2433; --soft: #5E5A50; --red: #B3261E; --green: #1F6B45; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif; }
+main { max-width: 680px; margin: 0 auto; padding: 56px 24px 80px; }
+.mark { display: inline-flex; gap: 6px; margin-bottom: 28px; }
+.mark span { width: 44px; height: 54px; display: grid; place-items: center; background: var(--tile); border: 1px solid var(--edge);
+  border-radius: 8px; box-shadow: 0 5px 0 var(--green); font: 600 26px "Songti SC", "STSong", serif; color: var(--red); }
+h1 { font: 700 40px/1.15 ui-serif, "New York", Georgia, serif; margin: 0 0 6px; }
+h2 { font: 700 23px/1.3 ui-serif, "New York", Georgia, serif; margin: 40px 0 8px; }
+.sub { color: var(--soft); margin: 0 0 32px; }
+a { color: var(--red); }
+ul { padding-left: 20px; } li { margin: 6px 0; }
+.card { background: var(--tile); border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 6px 0 var(--green); padding: 20px 24px; margin: 24px 0; }
+footer { margin-top: 56px; color: var(--soft); font-size: 15px; }
