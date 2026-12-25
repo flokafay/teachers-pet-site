@@ -51,7 +51,13 @@ export function applyNotes(cls) {
   for (const [key, phrase] of Object.entries(data.phrases)) {
     if (phrase.lessonID === cls.id && !phrase.starred && phrase.reps === 0 && phrase.lapses === 0) delete data.phrases[key];
   }
-  for (const [key, item] of Object.entries(data.lessonItems)) if (item.lessonID === cls.id) delete data.lessonItems[key];
+  // A question that comes back unchanged keeps its id, so one already answered isn't asked again.
+  const kept = {};
+  for (const [key, item] of Object.entries(data.lessonItems)) {
+    if (item.lessonID !== cls.id) continue;
+    kept[`${item.prompt}\n${item.answer}`] = item;
+    delete data.lessonItems[key];
+  }
 
   const now = Date.now();
   for (const v of notes.vocab ?? []) {
@@ -74,10 +80,13 @@ export function applyNotes(cls) {
     const answer = trim(q.answer);
     const distractors = (q.distractors ?? []).map(trim).filter((d) => d && d !== answer).slice(0, 3);
     if (!answer || !distractors.length) return;
-    const id = `${cls.id}:${version}:${index}`;
+    const prompt = trim(q.prompt);
+    const before = kept[`${prompt}\n${answer}`];
+    const id = before?.id ?? `${cls.id}:${version}:${index}`;
     data.lessonItems[id] = {
-      id, lessonID: cls.id, kind: q.kind, prompt: trim(q.prompt), answer, distractors,
+      id, lessonID: cls.id, kind: q.kind, prompt, answer, distractors,
       explanation: trim(q.explanation), createdAt: Date.parse(cls.starts_at) || now,
+      ...(before?.askedAt ? { askedAt: before.askedAt } : {}),
     };
   });
   data.applied[cls.id] = version;
@@ -238,7 +247,7 @@ function phraseQuestion(phrase, pool, words, rotation) {
 
 function lessonQuestion(item) {
   const options = shuffle([...item.distractors, item.answer]);
-  const instruction = { cloze: "Fill in the blank", translate: "Say it in Mandarin", from_cantonese: "From Cantonese to Mandarin" }[item.kind] ?? "What does it mean?";
+  const instruction = { grammar: "Grammar", cloze: "Fill in the blank", translate: "Say it in Mandarin", from_cantonese: "From Cantonese to Mandarin" }[item.kind] ?? "What does it mean?";
   return {
     kind: "lesson", instruction, prompt: item.prompt, promptHanzi: false, detail: "From your class", options,
     answerIndex: options.indexOf(item.answer), optionsHanzi: hasCJK(item.answer), lessonItemID: item.id,
@@ -270,7 +279,11 @@ export function buildQuiz(mode = "daily", now = Date.now()) {
   const done = new Set(data.doneItems);
   const items = Object.values(data.lessonItems);
   const recent = items.filter((q) => !done.has(q.id) && !askedToday(q.askedAt)).sort((a, b) => b.createdAt - a.createdAt);
-  recent.slice(0, words.length >= 2 ? 2 : length).forEach((q) => questions.push(lessonQuestion(q)));
+  // Every grammar point of a class has its own question: up to 3 a test, so they all come up.
+  const grammar = recent.filter((q) => q.kind === "grammar");
+  const others = recent.filter((q) => q.kind !== "grammar");
+  const classItems = words.length >= 2 ? [...grammar.slice(0, 3), ...others.slice(0, 2)] : [...grammar, ...others].slice(0, length);
+  classItems.forEach((q) => questions.push(lessonQuestion(q)));
   const laterTest = items.some((q) => askedToday(q.askedAt)) || words.some((w) => askedToday(w.lastAt)) || phrases.some((p) => askedToday(p.lastAt));
 
   const dueLines = phrases.filter((p) => isDue(p, now) && !askedToday(p.lastAt)).sort(byDue);

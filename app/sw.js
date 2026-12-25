@@ -1,6 +1,6 @@
 // Keeps the app's own files on the phone so it opens fast and works offline for the test.
 // Requests to the server always go to the network.
-const CACHE = "tp-web-2";
+const CACHE = "tp-web-3";
 const FILES = ["./", "index.html", "app.css", "js/app.js", "js/api.js", "js/study.js", "js/sample.js",
   "sounds/correct.wav", "sounds/wrong.wav", "sounds/finish.wav", "icons/icon-192.png", "manifest.webmanifest"];
 
