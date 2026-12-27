@@ -248,7 +248,7 @@ input[type=date], input[type=time] { min-height: 50px; }
 /* Words */
 .filters { display: flex; flex-direction: column; gap: 10px; }
 .search { border-radius: 16px; }
-.segmented { display: grid; grid-template-columns: 1fr 1fr; background: rgba(0,0,0,.05); border-radius: 14px; padding: 4px; }
+.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: rgba(0,0,0,.05); border-radius: 14px; padding: 4px; }
 .segmented button { border: 0; background: none; border-radius: 11px; padding: 9px; font-weight: 600; color: var(--ink-soft); }
 .segmented button.on { background: var(--paper-deep); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .word-list { display: flex; flex-direction: column; gap: 10px; }
@@ -345,3 +345,13 @@ body.in-quiz .toast { bottom: 24px; }
 }
 .instructions { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 15px; margin-top: 14px; }
 .instructions textarea { font-weight: 400; resize: vertical; }
+
+/* "Don't show": kept in the lists, dimmed, left out of tests */
+.vocab-row.is-hidden > :not(.vocab-tools), .sentence.is-hidden > .example-text, .word-row.is-hidden .word-main { opacity: .5; }
+.eye-toggle { color: var(--ink-soft); opacity: .55; }
+.eye-toggle[aria-pressed="true"] { opacity: 1; }
+.hidden-mark { display: inline-flex; color: var(--ink-soft); flex: none; }
+.hidden-mark svg { width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
+.hidden-notice { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink-soft); font-weight: 600; }
+.hidden-notice span { display: inline-flex; align-items: center; gap: 8px; }
+.hidden-notice svg { width: 18px; height: 18px; }

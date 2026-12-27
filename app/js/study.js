@@ -9,6 +9,7 @@ const blank = () => ({
   doneItems: [],
   applied: {},      // class id -> notes version already turned into words
   days: [],         // "YYYY-MM-DD" with the daily test done
+  hiddenClasses: [], // class ids marked "Don't show"
   xp: 0,
   settings: { sounds: true, length: 10, context: "", botName: "" },
 });
@@ -35,10 +36,26 @@ function fresh(now = Date.now()) {
   return { reps: 0, lapses: 0, ease: 2.3, interval: 0, dueAt: now, lastAt: null, starred: false, starredAt: null, createdAt: now };
 }
 
+// MARK: Don't show
+
+/** Words, sentences and classes marked "Don't show" stay out of tests and the words of the day. */
+export const isHiddenClass = (id) => !!id && data.hiddenClasses.includes(id);
+export const isShown = (item) => !item.hidden && !isHiddenClass(item.lessonID);
+
+export function toggleHidden(item) {
+  item.hidden = !item.hidden;
+  save();
+}
+
+export function toggleHiddenClass(id) {
+  data.hiddenClasses = isHiddenClass(id) ? data.hiddenClasses.filter((x) => x !== id) : [...data.hiddenClasses, id];
+  save();
+}
+
 // MARK: Notes -> words, sentences and questions
 
 /** Turns a class's notes into this device's words and sentences. Writing notes again replaces the class's
- *  words and sentences, except ones saved or already practised. */
+ *  words and sentences, except ones saved, already practised or marked "Don't show" (so they stay hidden). */
 export function applyNotes(cls) {
   const notes = cls.notes;
   if (!notes) return false;
@@ -46,10 +63,10 @@ export function applyNotes(cls) {
   if (data.applied[cls.id] === version) return false;
 
   for (const [key, word] of Object.entries(data.words)) {
-    if (word.lessonID === cls.id && !word.starred && word.reps === 0 && word.lapses === 0) delete data.words[key];
+    if (word.lessonID === cls.id && !word.starred && !word.hidden && word.reps === 0 && word.lapses === 0) delete data.words[key];
   }
   for (const [key, phrase] of Object.entries(data.phrases)) {
-    if (phrase.lessonID === cls.id && !phrase.starred && phrase.reps === 0 && phrase.lapses === 0) delete data.phrases[key];
+    if (phrase.lessonID === cls.id && !phrase.starred && !phrase.hidden && phrase.reps === 0 && phrase.lapses === 0) delete data.phrases[key];
   }
   // A question that comes back unchanged keeps its id, so one already answered isn't asked again.
   const kept = {};
@@ -104,6 +121,7 @@ export function forgetClass(id) {
   }
   for (const [key, item] of Object.entries(data.lessonItems)) if (item.lessonID === id) delete data.lessonItems[key];
   delete data.applied[id];
+  data.hiddenClasses = data.hiddenClasses.filter((x) => x !== id);
   save();
 }
 
@@ -173,7 +191,7 @@ export function lastSeven(now = Date.now()) {
 
 /** Up to 5 a day: saved words first, then the rest, turned by day; words with an example come first. */
 export function wordsOfTheDay(now = Date.now()) {
-  const all = Object.values(data.words);
+  const all = Object.values(data.words).filter(isShown);
   if (!all.length) return [];
   const dayNumber = Math.floor(startOfDay(now) / DAY);
   const turn = (list) => {
@@ -186,7 +204,7 @@ export function wordsOfTheDay(now = Date.now()) {
 }
 
 export function practiseToday(now = Date.now()) {
-  const words = Object.values(data.words);
+  const words = Object.values(data.words).filter(isShown);
   const due = words.filter((w) => !isNew(w) && isDue(w, now)).length;
   const newCount = words.filter(isNew).length;
   return { due, newCount, total: words.length };
@@ -260,8 +278,9 @@ function lessonQuestion(item) {
  *  today comes last, only to fill it up. The saved drill: only saved words and sentences. */
 export function buildQuiz(mode = "daily", now = Date.now()) {
   const length = data.settings.length || 10;
-  const words = Object.values(data.words);
-  const phrases = Object.values(data.phrases).filter((p) => p.english);
+  // What is marked "Don't show" (or comes from a class marked so) is left out, answers and decoys too.
+  const words = Object.values(data.words).filter(isShown);
+  const phrases = Object.values(data.phrases).filter((p) => p.english && isShown(p));
   const byDue = (a, b) => (a.starred ? 0 : 1) - (b.starred ? 0 : 1) || a.dueAt - b.dueAt;
   const questions = [];
 
@@ -277,7 +296,7 @@ export function buildQuiz(mode = "daily", now = Date.now()) {
   const today = startOfDay(now);
   const askedToday = (t) => (t ?? 0) >= today;
   const done = new Set(data.doneItems);
-  const items = Object.values(data.lessonItems);
+  const items = Object.values(data.lessonItems).filter((q) => !isHiddenClass(q.lessonID));
   const recent = items.filter((q) => !done.has(q.id) && !askedToday(q.askedAt)).sort((a, b) => b.createdAt - a.createdAt);
   // Every grammar point of a class has its own question: up to 3 a test, so they all come up.
   const grammar = recent.filter((q) => q.kind === "grammar");

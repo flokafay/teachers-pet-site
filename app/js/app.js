@@ -43,6 +43,8 @@ const icon = {
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   share: '<svg viewBox="0 0 24 24"><path d="M12 15V3.5M7.5 8 12 3.5 16.5 8M5 12v7.5h14V12"/></svg>',
   file: '<svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>',
+  eye: '<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg>',
 };
 
 // MARK: Pieces
@@ -179,13 +181,22 @@ function todayScreen() {
   const streak = S.streak();
   const next = nextClass();
   const words = S.wordsOfTheDay();
-  const total = Object.keys(S.data.words).length;
+  const all = Object.keys(S.data.words).length;
+  const total = Object.values(S.data.words).filter(S.isShown).length;
   const quizSize = total ? S.buildQuiz("daily").length : 0;
   const { due, newCount } = S.practiseToday();
-  const saved = Object.values(S.data.words).filter((w) => w.starred).length + Object.values(S.data.phrases).filter((p) => p.starred).length;
+  const saved = Object.values(S.data.words).filter((w) => w.starred && S.isShown(w)).length
+    + Object.values(S.data.phrases).filter((p) => p.starred && S.isShown(p)).length;
 
   let test;
-  if (!total) {
+  if (all && !total) {
+    test = `<article class="card">
+      ${eyebrow("Daily test")}
+      <h2 class="display">Every word is set to Don't show.</h2>
+      <p class="soft">Bring some back to build your test.</p>
+      <button class="button ghost" data-act="hidden-words">Hidden words</button>
+    </article>`;
+  } else if (!total) {
     test = `<article class="card">
       ${eyebrow("Daily test")}
       <h2 class="display">Your daily test is built from your classes.</h2>
@@ -285,7 +296,7 @@ function classesScreen() {
     return `<a class="class-row" href="#/class/${esc(c.id)}">
       <span class="date-tile"><b>${d.getDate()}</b><small>${esc(d.toLocaleDateString(undefined, { month: "short" }))}</small></span>
       <span class="class-text"><span class="class-title">${esc(c.title)}</span>
-        <span class="class-status ${c.status === "failed" ? "bad" : busyStatus(c) ? "busy" : ""}">${esc(statusLine(c))}</span></span>
+        <span class="class-status ${c.status === "failed" ? "bad" : busyStatus(c) ? "busy" : ""}">${S.isHiddenClass(c.id) ? `<span class="hidden-mark" aria-label="Not in your tests">${icon.eyeOff}</span>` : ""}${esc(statusLine(c))}</span></span>
       ${icon.right}
     </a>`;
   };
@@ -336,6 +347,7 @@ function classScreen(id) {
       <p>${esc(statusLine(c))}</p>
       ${actions.length ? `<div class="row-buttons">${actions.join("")}</div>` : ""}
     </div>
+    ${S.isHiddenClass(id) ? hiddenNotice("Not in your tests", "show-class", id) : ""}
     ${full?.error ? `<p class="note bad">${esc(full.error)}</p>` : ""}
     ${!full && id !== "sample" ? `<p class="soft">Loading the notes…</p>` : ""}
     ${notes ? `
@@ -353,6 +365,7 @@ function classScreen(id) {
     ${c.sample ? "" : materialsCard(c)}
     ${(c.segments ?? []).length ? `<details class="card transcript"><summary>${eyebrow("Transcript")}</summary>${transcript(c.segments)}</details>` : ""}
     <div class="class-actions">
+      ${notes ? `<button class="button ghost" data-act="show-class" data-arg="${esc(id)}">${S.isHiddenClass(id) ? `${icon.eye}Show again in tests` : `${icon.eyeOff}Don't show in tests`}</button>` : ""}
       ${c.sample ? `<button class="button ghost" data-act="remove-sample">Remove the sample class</button>` : `
       <button class="button ghost" data-act="invite" data-arg="${esc(id)}">${icon.share}Invite classmates</button>
       <button class="link bad center" data-act="leave" data-arg="${esc(id)}">${c.members > 1 ? "Leave this class" : "Delete this class"}</button>`}
@@ -360,21 +373,33 @@ function classScreen(id) {
   </section>`;
 }
 
+function hideButton(item, act, key) {
+  if (!item) return "";
+  // Shows the state, like a layer's eye: open while it's in tests, crossed out once it isn't.
+  return `<button class="icon-button eye-toggle" data-act="${act}" data-arg="${esc(key)}" aria-pressed="${item.hidden ? "true" : "false"}" aria-label="${item.hidden ? "Not in your tests. Show again" : "In your tests. Don't show"}">${item.hidden ? icon.eyeOff : icon.eye}</button>`;
+}
+
+function hiddenNotice(text, act, arg) {
+  return `<p class="hidden-notice"><span>${icon.eyeOff}${esc(text)}</span><button class="link" data-act="${act}" data-arg="${esc(arg)}">Show again</button></p>`;
+}
+
 function vocabRow(v) {
-  const saved = S.data.words[v.hanzi.trim()]?.starred;
-  return `<div class="vocab-row">
+  const word = S.data.words[v.hanzi.trim()];
+  const saved = word?.starred;
+  return `<div class="vocab-row${word?.hidden ? " is-hidden" : ""}">
     ${tiles(v.hanzi, "s")}
     <div class="vocab-text"><p class="romanization">${esc(v.pinyin)}</p><p>${esc(v.meaning)}</p>
       ${v.cantonese && v.cantonese !== v.hanzi ? `<p class="soft small"><span class="yue">粵</span> ${esc(v.cantonese)} ${esc(v.jyutping)}</p>` : ""}</div>
-    <div class="vocab-tools">${speakOne(v.hanzi)}<button class="icon-button${saved ? " on" : ""}" data-act="star-word" data-arg="${esc(v.hanzi.trim())}" aria-label="${saved ? "Saved" : "Save"}">${saved ? icon.bookmarked : icon.bookmark}</button></div>
+    <div class="vocab-tools">${speakOne(v.hanzi)}${hideButton(word, "hide-word", v.hanzi.trim())}<button class="icon-button${saved ? " on" : ""}" data-act="star-word" data-arg="${esc(v.hanzi.trim())}" aria-label="${saved ? "Saved" : "Save"}">${saved ? icon.bookmarked : icon.bookmark}</button></div>
   </div>`;
 }
 
 function sentenceRow(s) {
-  const saved = S.data.phrases[s.zh.trim()]?.starred;
-  return `<div class="example sentence">
+  const phrase = S.data.phrases[s.zh.trim()];
+  const saved = phrase?.starred;
+  return `<div class="example sentence${phrase?.hidden ? " is-hidden" : ""}">
     <div class="example-text"><p class="hanzi-line" lang="zh-CN">${esc(s.zh)}</p><p class="romanization">${esc(s.pinyin)}</p><p class="english">${esc(s.english)}</p>${s.note ? `<p class="soft small">${esc(s.note)}</p>` : ""}</div>
-    <div class="vocab-tools">${speakOne(s.zh)}<button class="icon-button${saved ? " on" : ""}" data-act="star-phrase" data-arg="${esc(s.zh.trim())}" aria-label="${saved ? "Saved" : "Save"}">${saved ? icon.bookmarked : icon.bookmark}</button></div>
+    <div class="vocab-tools">${speakOne(s.zh)}${hideButton(phrase, "hide-phrase", s.zh.trim())}<button class="icon-button${saved ? " on" : ""}" data-act="star-phrase" data-arg="${esc(s.zh.trim())}" aria-label="${saved ? "Saved" : "Save"}">${saved ? icon.bookmarked : icon.bookmark}</button></div>
   </div>`;
 }
 
@@ -436,7 +461,8 @@ function addScreen() {
 function wordsScreen() {
   const all = Object.values(S.data.words).sort((a, b) => b.createdAt - a.createdAt);
   const q = state.wordsQuery.trim().toLowerCase();
-  const list = all.filter((w) => (state.wordsFilter === "saved" ? w.starred : true))
+  const hiddenCount = all.filter((w) => !S.isShown(w)).length;
+  const list = all.filter((w) => (state.wordsFilter === "saved" ? w.starred : state.wordsFilter === "hidden" ? !S.isShown(w) : true))
     .filter((w) => !q || w.hanzi.includes(q) || w.pinyin.toLowerCase().includes(q) || w.meaning.toLowerCase().includes(q)
       || w.pinyin.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(q));
   const savedCount = all.filter((w) => w.starred).length;
@@ -447,26 +473,30 @@ function wordsScreen() {
       <div class="segmented" role="tablist">
         <button class="${state.wordsFilter === "all" ? "on" : ""}" data-act="words-filter" data-arg="all">All</button>
         <button class="${state.wordsFilter === "saved" ? "on" : ""}" data-act="words-filter" data-arg="saved">Saved · ${savedCount}</button>
+        ${hiddenCount || state.wordsFilter === "hidden" ? `<button class="${state.wordsFilter === "hidden" ? "on" : ""}" data-act="words-filter" data-arg="hidden">Hidden · ${hiddenCount}</button>` : ""}
       </div></div>` : `<article class="card empty"><p class="soft">Words from your classes show up here.</p><button class="button ghost" data-act="add-sample">Try the sample class</button></article>`}
     <div class="word-list">${list.map(wordRow).join("")}</div>
-    ${all.length && !list.length ? `<p class="soft center">${state.wordsFilter === "saved" && !q ? "Tap the bookmark on words you want to hone." : "No words match."}</p>` : ""}
+    ${all.length && !list.length ? `<p class="soft center">${state.wordsFilter === "saved" && !q ? "Tap the bookmark on words you want to hone." : state.wordsFilter === "hidden" && !q ? "Nothing hidden." : "No words match."}</p>` : ""}
   </section>`;
 }
 
 function wordRow(w) {
   const open = state.open === w.hanzi;
   const progress = S.isNew(w) ? "New" : w.lapses && w.reps < 3 ? "Missed lately" : `Next review ${new Date(w.dueAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
-  return `<div class="word-row${open ? " open" : ""}">
+  const shown = S.isShown(w);
+  return `<div class="word-row${open ? " open" : ""}${shown ? "" : " is-hidden"}">
     <button class="plain word-main" data-act="open-word" data-arg="${esc(w.hanzi)}">
       <span class="word-hanzi" lang="zh-CN">${esc(w.hanzi)}</span>
       <span class="word-text"><span class="romanization">${esc(w.pinyin)}</span><span class="word-meaning">${esc(w.meaning)}</span></span>
+      ${shown ? "" : `<span class="hidden-mark" aria-label="Not in your tests">${icon.eyeOff}</span>`}
     </button>
     <button class="icon-button${w.starred ? " on" : ""}" data-act="star-word" data-arg="${esc(w.hanzi)}" aria-label="${w.starred ? "Saved" : "Save"}">${w.starred ? icon.bookmarked : icon.bookmark}</button>
     ${open ? `<div class="word-more">
       <div class="word-big">${tiles(w.hanzi, "m")}${speakPair(w.hanzi, { small: true })}</div>
       ${w.exZh ? `<div class="example"><div class="example-text"><p class="hanzi-line" lang="zh-CN">${marked(w.exZh, w.hanzi)}</p>${w.exPy ? `<p class="romanization">${esc(w.exPy)}</p>` : ""}<p class="english">${esc(w.exEn)}</p></div>${speakOne(w.exZh)}</div>` : ""}
       ${w.canto && w.canto !== w.hanzi ? `<div class="canto"><span class="yue">粵</span><span class="hanzi-line" lang="zh-HK">${esc(w.canto)}</span><span class="romanization">${esc(w.jyut)}</span>${speakOne(w.canto, true)}</div>` : ""}
-      <p class="soft small">${esc(progress)}${w.pos ? ` · ${esc(w.pos)}` : ""}</p>
+      <p class="soft small">${esc(w.hidden ? "Not in your tests" : !shown ? "Its class isn't in your tests" : progress)}${w.pos ? ` · ${esc(w.pos)}` : ""}</p>
+      <button class="button ghost small" data-act="hide-word" data-arg="${esc(w.hanzi)}">${w.hidden ? `${icon.eye}Show again in tests` : `${icon.eyeOff}Don't show in tests`}</button>
     </div>` : ""}
   </div>`;
 }
@@ -731,6 +761,10 @@ const actions = {
   wotd: (arg) => { state.wotd = Math.max(0, state.wotd + Number(arg)); state.revealed = false; render(); },
   "star-word": (arg) => { const w = S.data.words[arg]; if (w) { S.toggleStar(w); render(); } else toast("This word comes in with the class's notes."); },
   "star-phrase": (arg) => { const p = S.data.phrases[arg]; if (p) { S.toggleStar(p); render(); } },
+  "hide-word": (arg) => { const w = S.data.words[arg]; if (w) { S.toggleHidden(w); render(); } },
+  "hide-phrase": (arg) => { const p = S.data.phrases[arg]; if (p) { S.toggleHidden(p); render(); } },
+  "show-class": (id) => { S.toggleHiddenClass(id); render(); },
+  "hidden-words": () => { state.wordsFilter = "hidden"; location.hash = "#/words"; },
   quiz: (arg) => startQuiz(arg),
   choose: (arg) => choose(Number(arg)),
   next: () => nextQuestion(),
