@@ -659,7 +659,9 @@ function quizScreen() {
       <button class="icon-button" data-act="quiz-end" aria-label="End test">${icon.close}</button>
       <div class="progress"><i style="width:${Math.max(3, progress * 100)}%"></i></div>
       <span class="count">${Math.min(quiz.index + 1, quiz.questions.length)}/${quiz.questions.length}</span>
+      <button class="quiz-hide" data-act="quiz-hide" aria-label="${q.lessonItemID ? "Don't ask this question again" : "Don't show this again"}">${icon.eyeOff}<span>Don't show</span></button>
     </div>
+    ${quiz.note ? `<p class="quiz-note" role="status">${icon.eyeOff}${esc(quiz.note)}</p>` : ""}
     <div class="quiz-prompt">
       <p class="eyebrow">${q.saved ? `<span class="saved-mark">${icon.bookmarked}</span>` : ""}${esc(q.instruction)}</p>
       ${prompt}
@@ -701,6 +703,33 @@ function choose(index) {
   if (q.sayAfter) setTimeout(() => S.speak(q.sayAfter), S.data.settings.sounds ? 550 : 0);
   render();
   document.querySelector(".feedback")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+/** "Don't show" on the question on screen: it (and its retry) leaves this test and future ones. */
+function hideQuestion() {
+  const quiz = state.quiz;
+  const q = quiz.questions[quiz.index];
+  if (!q) return;
+  S.hideQuestion(q);
+  window.speechSynthesis?.cancel();
+  const same = (o) => (q.wordID && o.wordID === q.wordID) || (q.phraseID && o.phraseID === q.phraseID) || (q.lessonItemID && o.lessonItemID === q.lessonItemID);
+  quiz.questions = [...quiz.questions.slice(0, quiz.index), ...quiz.questions.slice(quiz.index + 1).filter((o) => !same(o))];
+  quiz.selected = null;
+  const word = q.sayAfter, py = word && (q.readings?.[word] || S.readingOf(word));
+  const note = q.lessonItemID ? "This question won't come up again"
+    : word && py && [...word].length <= 6 ? `${word} (${py}) won't show again` : "Won't show again";
+  quiz.note = note;
+  setTimeout(() => { if (state.quiz === quiz && quiz.note === note) { quiz.note = null; render({ background: true }); } }, 2200);
+  if (quiz.index >= quiz.questions.length) {
+    quiz.finished = true;
+    S.data.xp += quiz.xp;
+    // A test where every question was set to "Don't show" doesn't count for the streak.
+    if (quiz.mode === "daily" && quiz.firstTotal > 0) S.markDone(); else S.save();
+    setTimeout(() => S.playEffect("finish"), 200);
+  }
+  render();
+  window.scrollTo(0, 0);
+  if (!quiz.finished) afterQuestion();
 }
 
 function nextQuestion() {
@@ -768,6 +797,7 @@ const actions = {
   quiz: (arg) => startQuiz(arg),
   choose: (arg) => choose(Number(arg)),
   next: () => nextQuestion(),
+  "quiz-hide": () => hideQuestion(),
   "quiz-end": () => { if (state.quiz.index === 0 || confirm("End the test? Your answers so far are kept.")) { state.quiz = null; location.hash = "#/today"; } },
   "quiz-done": () => { state.quiz = null; location.hash = "#/today"; },
   "add-sample": () => {

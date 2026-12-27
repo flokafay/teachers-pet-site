@@ -329,6 +329,15 @@ export function buildQuiz(mode = "daily", now = Date.now()) {
 }
 
 /** Records an answer the first time a question is asked (retries don't move the schedule). */
+/** "Don't show" on a test question: its word or sentence leaves tests and the word of the day;
+ *  a class question counts as done, so it isn't asked again. */
+export function hideQuestion(question) {
+  if (question.wordID && data.words[question.wordID]) data.words[question.wordID].hidden = true;
+  if (question.phraseID && data.phrases[question.phraseID]) data.phrases[question.phraseID].hidden = true;
+  if (question.lessonItemID && !data.doneItems.includes(question.lessonItemID)) data.doneItems.push(question.lessonItemID);
+  save();
+}
+
 export function recordAnswer(question, correct) {
   if (question.retry) return;
   if (question.wordID && data.words[question.wordID]) review(data.words[question.wordID], correct);
