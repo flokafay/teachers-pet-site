@@ -78,6 +78,13 @@ h2.group { font: 700 13px var(--sans); letter-spacing: .14em; text-transform: up
 }
 .card.flat { box-shadow: 0 0 0 1px var(--rule) inset; background: rgba(255, 253, 247, .7); margin-bottom: 0; }
 .card-head { display: flex; justify-content: space-between; align-items: center; }
+.card-tools { display: inline-flex; align-items: center; gap: 2px; }
+.card-tools .icon-button svg { width: 18px; height: 18px; }
+.wotd-note { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--ink-soft); font-size: 14px; font-weight: 500; animation: note-fade .2s ease-out; }
+.wotd-note svg { width: 15px; height: 15px; flex: none; }
+.wotd-note span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wotd-note .link { flex: none; min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--red); font: inherit; font-weight: 600; cursor: pointer; }
+@keyframes note-fade { from { opacity: 0; } }
 .card h3 { font: 700 18px var(--serif); margin-top: 6px; }
 .card ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .note { padding: 14px 16px; border-radius: 16px; background: rgba(255,253,247,.7); box-shadow: 0 0 0 1px var(--rule) inset; }

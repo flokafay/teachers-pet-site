@@ -257,7 +257,7 @@ function wordsOfTheDayCard(words) {
   const reading = w.exPy;
   return `<article class="card wotd">
     <div class="card-head">${eyebrow(words.length === 1 ? "Word of the day" : "Words of the day")}
-      <button class="icon-button${w.starred ? " on" : ""}" data-act="star-word" data-arg="${esc(w.hanzi)}" aria-label="${w.starred ? "Saved" : "Save"}">${w.starred ? icon.bookmarked : icon.bookmark}</button>
+      <span class="card-tools"><button class="icon-button" data-act="hide-wotd" data-arg="${esc(w.hanzi)}" aria-label="Don't show ${esc(w.hanzi)}">${icon.eyeOff}</button><button class="icon-button${w.starred ? " on" : ""}" data-act="star-word" data-arg="${esc(w.hanzi)}" aria-label="${w.starred ? "Saved" : "Save"}">${w.starred ? icon.bookmarked : icon.bookmark}</button></span>
     </div>
     <div class="wotd-page" data-swipe="wotd">
       <div class="wotd-word">
@@ -283,7 +283,15 @@ function wordsOfTheDayCard(words) {
       <span class="dots-row">${words.map((_, i) => `<i class="${i === index ? "on" : ""}"></i>`).join("")}</span>
       <button class="round arrow" data-act="wotd" data-arg="1" ${index === words.length - 1 ? "disabled" : ""} aria-label="Next word">${icon.right}</button>
     </div>` : ""}
+    ${wotdNote()}
   </article>`;
+}
+
+/** After "Don't show" on a word of the day: a moment's note with Undo. */
+function wotdNote() {
+  const w = state.wotdHidden && S.data.words[state.wotdHidden];
+  if (!w || !w.hidden) return "";
+  return `<p class="wotd-note" role="status">${icon.eyeOff}<span>${esc(w.hanzi)} (${esc(w.pinyin)}) won't show again</span><button class="link" data-act="unhide-wotd" data-arg="${esc(w.hanzi)}">Undo</button></p>`;
 }
 
 function classesScreen() {
@@ -787,6 +795,23 @@ const actions = {
   speak: (arg) => { const { text, cantonese } = JSON.parse(arg); S.speak(text, { cantonese }); },
   "speak-slow": (arg) => { const { text, cantonese } = JSON.parse(arg); S.speak(text, { cantonese, slow: true }); },
   reveal: () => { state.revealed = !state.revealed; render(); },
+  "hide-wotd": (arg) => {
+    const w = S.data.words[arg];
+    if (!w || w.hidden) return;
+    S.toggleHidden(w);
+    window.speechSynthesis?.cancel();
+    state.wotdHidden = arg;
+    state.revealed = false;
+    state.wotd = Math.min(state.wotd, Math.max(0, S.wordsOfTheDay().length - 1));
+    render();
+    setTimeout(() => { if (state.wotdHidden === arg) { state.wotdHidden = null; render({ background: true }); } }, 8000);
+  },
+  "unhide-wotd": (arg) => {
+    const w = S.data.words[arg];
+    if (w?.hidden) S.toggleHidden(w);
+    state.wotdHidden = null;
+    render();
+  },
   wotd: (arg) => { state.wotd = Math.max(0, state.wotd + Number(arg)); state.revealed = false; render(); },
   "star-word": (arg) => { const w = S.data.words[arg]; if (w) { S.toggleStar(w); render(); } else toast("This word comes in with the class's notes."); },
   "star-phrase": (arg) => { const p = S.data.phrases[arg]; if (p) { S.toggleStar(p); render(); } },
