@@ -708,7 +708,6 @@ function choose(index) {
     const options = [...q.options].sort(() => Math.random() - 0.5);
     quiz.questions.push({ ...q, retry: true, options, answerIndex: options.indexOf(answer) });
   }
-  if (q.sayAfter) setTimeout(() => S.speak(q.sayAfter), S.data.settings.sounds ? 550 : 0);
   render();
   document.querySelector(".feedback")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -742,6 +741,7 @@ function hideQuestion() {
 
 function nextQuestion() {
   const quiz = state.quiz;
+  window.speechSynthesis?.cancel();
   quiz.index++;
   quiz.selected = null;
   if (quiz.index >= quiz.questions.length) {
