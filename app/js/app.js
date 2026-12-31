@@ -141,6 +141,7 @@ async function sync({ quiet = true } = {}) {
       state.me = me;
       loadFriends({ quiet: true });
       state.classes = list.classes ?? [];
+      S.noteClassDates(state.classes);
       state.error = null;
       const ids = new Set(state.classes.map((c) => c.id));
       for (const id of Object.keys(S.data.applied)) if (id !== "sample" && !ids.has(id)) S.forgetClass(id);

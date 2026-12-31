@@ -10,6 +10,7 @@ const blank = () => ({
   applied: {},      // class id -> notes version already turned into words
   days: [],         // "YYYY-MM-DD" with the daily test done
   hiddenClasses: [], // class ids marked "Don't show"
+  classDates: {},   // class id -> when it started: new words come newest class first
   xp: 0,
   settings: { sounds: true, length: 10, context: "", botName: "" },
 });
@@ -57,6 +58,7 @@ export function toggleHiddenClass(id) {
 /** Turns a class's notes into this device's words and sentences. Writing notes again replaces the class's
  *  words and sentences, except ones saved, already practised or marked "Don't show" (so they stay hidden). */
 export function applyNotes(cls) {
+  noteClassDates([cls]);
   const notes = cls.notes;
   if (!notes) return false;
   const version = cls.notes_version ?? 1;
@@ -109,6 +111,39 @@ export function applyNotes(cls) {
   data.applied[cls.id] = version;
   save();
   return true;
+}
+
+/** Remembers when each class started, so new words can come newest class first. */
+export function noteClassDates(classes) {
+  let changed = false;
+  for (const c of classes ?? []) {
+    const at = Date.parse(c.starts_at);
+    if (c.id && at && data.classDates[c.id] !== at) { data.classDates[c.id] = at; changed = true; }
+  }
+  if (changed) save();
+}
+
+/** New words in the order tests take them: saved ones first, then the newest class's next word, then the
+ *  classes take turns, more often the more new words they have left, each class's words in the order its notes
+ *  gave them. So a long list keeps coming up after newer classes arrive, and no class waits for good.
+ *  Words typed in by hand count as one class, newest first. */
+function newWordOrder(words) {
+  const saved = words.filter((w) => w.starred).sort((a, b) => b.createdAt - a.createdAt);
+  const groups = new Map();
+  for (const w of words) {
+    if (w.starred) continue;
+    const key = w.lessonID ?? "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(w);
+  }
+  const classes = [...groups].map(([id, list]) => ({
+    list: id ? list.sort((a, b) => a.createdAt - b.createdAt) : list.sort((a, b) => b.createdAt - a.createdAt),
+    at: (id && data.classDates[id]) || Math.max(...list.map((w) => w.createdAt)),
+  })).sort((a, b) => b.at - a.at);
+  // Word i of a class with n new words sits at (i + 0.5) / n: bigger classes come up more often.
+  const turns = classes.flatMap((c, rank) => c.list.map((w, i) => ({ w, rank, key: rank === 0 && i === 0 ? -1 : (i + 0.5) / c.list.length })));
+  turns.sort((a, b) => a.key - b.key || a.rank - b.rank);
+  return [...saved, ...turns.map((t) => t.w)];
 }
 
 /** A class the student left or deleted: drop what came from it, except saved or practised items. */
@@ -273,9 +308,10 @@ function lessonQuestion(item) {
   };
 }
 
-/** The daily test: due items first (saved ahead of the rest), then new words, a few sentences, and up to
- *  2 questions Claude wrote about recent classes. Another test the same day moves on: what was already asked
- *  today comes last, only to fill it up. The saved drill: only saved words and sentences. */
+/** The daily test (10 questions): 4 places kept for new words (newest class first, then the classes take turns),
+ *  saved words that are due first, up to 2 sentences, up to 2 questions Claude wrote about recent classes (5 once
+ *  no new words wait), and the rest for words that are due. Another test the same day moves on: what was already
+ *  asked today comes last, only to fill it up. The saved drill: only saved words and sentences. */
 export function buildQuiz(mode = "daily", now = Date.now()) {
   const length = data.settings.length || 10;
   // What is marked "Don't show" (or comes from a class marked so) is left out, answers and decoys too.
@@ -298,31 +334,44 @@ export function buildQuiz(mode = "daily", now = Date.now()) {
   const done = new Set(data.doneItems);
   const items = Object.values(data.lessonItems).filter((q) => !isHiddenClass(q.lessonID));
   const recent = items.filter((q) => !done.has(q.id) && !askedToday(q.askedAt)).sort((a, b) => b.createdAt - a.createdAt);
-  // Every grammar point of a class has its own question: up to 3 a test, so they all come up.
+  // Every grammar point of a class has its own question, so they all come up in turn.
   const grammar = recent.filter((q) => q.kind === "grammar");
   const others = recent.filter((q) => q.kind !== "grammar");
-  const classItems = words.length >= 2 ? [...grammar.slice(0, 3), ...others.slice(0, 2)] : [...grammar, ...others].slice(0, length);
+  // Every daily test keeps a few places for new words (4 of 10), so new classes' words really come up.
+  const fresh = words.filter(isNew);
+  const newPlaces = words.length >= 2 ? Math.min(fresh.length, Math.max(2, Math.round(length * 0.4))) : 0;
+  const newWords = newWordOrder(fresh);
+  const room = length - newPlaces;
+  // Class questions, grammar and the rest taking turns: up to 5, or a third of the other places while new
+  // words wait, so words already learned still get their reviews.
+  const turns = [grammar[0], grammar[1], others[0], grammar[2], others[1]].filter(Boolean);
+  const classCap = newPlaces ? Math.max(1, Math.floor(room / 3)) : 5;
+  const classItems = words.length >= 2 ? turns.slice(0, classCap) : [...grammar, ...others].slice(0, length);
   classItems.forEach((q) => questions.push(lessonQuestion(q)));
   const laterTest = items.some((q) => askedToday(q.askedAt)) || words.some((w) => askedToday(w.lastAt)) || phrases.some((p) => askedToday(p.lastAt));
 
   const dueLines = phrases.filter((p) => isDue(p, now) && !askedToday(p.lastAt)).sort(byDue);
-  const lineSlots = Math.min(dueLines.length, Math.max(1, Math.floor(length / 5)) + (dueLines[0]?.starred ? 1 : 0));
+  const lineSlots = Math.min(dueLines.length, Math.max(1, Math.floor(length / 5)) + (dueLines[0]?.starred ? 1 : 0),
+    Math.max(0, room - questions.length));
   dueLines.slice(0, lineSlots).forEach((p, i) => questions.push(phraseQuestion(p, phrases, words, i)));
 
   if (words.length < 2) return shuffle(questions);
   const slots = Math.max(0, length - questions.length);
   const due = words.filter((w) => !isNew(w) && isDue(w, now) && !askedToday(w.lastAt)).sort(byDue);
-  const newWords = words.filter(isNew).sort((a, b) => (a.starred ? 0 : 1) - (b.starred ? 0 : 1) || b.createdAt - a.createdAt);
-  let picked = due.slice(0, slots);
-  // The first test of the day keeps room for what is due; a later one takes as many new words as fit.
-  const newQuota = laterTest ? slots : Math.max(3, Math.floor(slots / 2));
+  // Saved words that are due come first; the other due words leave the new words their places.
+  const savedDue = due.filter((w) => w.starred);
+  let picked = savedDue.slice(0, slots);
+  picked = picked.concat(due.filter((w) => !w.starred).slice(0, Math.max(0, slots - newPlaces - picked.length)));
+  // A later test the same day takes as many new words as fit.
+  const newQuota = laterTest ? slots : Math.max(newPlaces, Math.floor(slots / 2));
   picked = picked.concat(newWords.slice(0, Math.max(0, Math.min(newQuota, slots - picked.length))));
   if (picked.length < slots) {
-    // Then the words practised longest ago, and only last the ones already asked today.
+    // Then more new words, then the words practised longest ago, and only last the ones already asked today.
     const ids = new Set(picked.map((w) => w.id));
     const order = (w) => (askedToday(w.lastAt) ? 1 : 0);
-    picked = picked.concat(words.filter((w) => !ids.has(w.id))
-      .sort((a, b) => order(a) - order(b) || (a.lastAt ?? 0) - (b.lastAt ?? 0)).slice(0, slots - picked.length));
+    const practised = words.filter((w) => !ids.has(w.id) && !isNew(w))
+      .sort((a, b) => order(a) - order(b) || (a.lastAt ?? 0) - (b.lastAt ?? 0));
+    picked = picked.concat([...newWords.filter((w) => !ids.has(w.id)), ...practised].slice(0, slots - picked.length));
   }
   picked.forEach((w, i) => questions.push(wordQuestion(w, words, i)));
   return shuffle(questions);
