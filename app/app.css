@@ -272,6 +272,20 @@ input[type=date], input[type=time] { min-height: 50px; }
 .code { font: 700 38px ui-monospace, "SF Mono", "Roboto Mono", monospace; letter-spacing: .08em; }
 .friend-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
 .avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--jade-wash); color: var(--jade); display: grid; place-items: center; font-weight: 700; }
+.friend-row .grow { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.friend-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friend-status { font-size: 13px; line-height: 1.35; color: var(--ink-soft); }
+.friend-status > span { white-space: nowrap; }
+.friend-status svg { width: 14px; height: 14px; margin-right: 2px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.together { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
+.together b { font: 700 24px/1.05 var(--serif); color: var(--ink); font-variant-numeric: tabular-nums; }
+.together.on b { color: var(--red); }
+.together small { font-size: 12px; color: var(--ink-soft); }
+.friend-streaks { display: block; color: inherit; text-decoration: none; }
+.friend-streaks .friend-row { padding: 10px 0; }
+.friend-streaks .more { font-size: 14px; font-weight: 600; color: var(--red); }
+.friend-row .soft-x { width: 36px; height: 36px; margin-right: -8px; color: var(--ink-soft); }
+.friend-row .soft-x svg { width: 16px; height: 16px; }
 .copyable { user-select: all; word-break: break-all; }
 .about { gap: 8px; }
 

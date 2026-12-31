@@ -139,6 +139,7 @@ async function sync({ quiet = true } = {}) {
     try {
       const [me, list] = await Promise.all([api.get("me"), api.get("classes")]);
       state.me = me;
+      loadFriends({ quiet: true });
       state.classes = list.classes ?? [];
       state.error = null;
       const ids = new Set(state.classes.map((c) => c.id));
@@ -244,6 +245,7 @@ function todayScreen() {
         <p class="soft small">${esc(statusLine(next))}</p>
       </a>` : ""}
     ${test}
+    ${friendStreaksCard()}
     ${state.me && !signedIn() ? signInCard() : ""}
     ${words.length ? wordsOfTheDayCard(words) : ""}
     ${state.error && !state.classes ? `<p class="note bad">${esc(state.error)}</p>` : ""}
@@ -531,11 +533,41 @@ let friends = null;
 function friendsList() {
   if (friends === null) return `<p class="soft">Loading…</p>`;
   if (!friends.length) return `<p class="soft center">No friends yet.</p>`;
-  return `<div class="list card flat">${friends.map((f) => `<div class="friend-row"><span class="avatar">${esc([...f.name][0] ?? "?")}</span><span class="grow">${esc(f.name)}</span>
-    <button class="link bad" data-act="unfriend" data-arg="${esc(f.id)}">Remove</button></div>`).join("")}</div>`;
+  return `<div class="list card flat">${friends.map((f) => friendRow(f, true)).join("")}</div>
+    <p class="soft small">Days together counts the days in a row you've both done the daily test.</p>`;
 }
-async function loadFriends() {
-  try { friends = (await api.get("friends")).friends ?? []; } catch (error) { friends = []; toast(error.message, "bad"); }
+
+/** A friend: whether they've done today's test, their own streak, and the days in a row you've both done it. */
+function friendRow(f, removable = false) {
+  const together = f.together ?? 0;
+  return `<div class="friend-row"><span class="avatar">${esc([...f.name][0] ?? "?")}</span>
+    <span class="grow"><span class="friend-name">${esc(f.name || "A friend with no name yet")}</span>
+      <span class="friend-status">${f.done_today ? `<span class="ok">${icon.check}Done today</span>` : "Not done today"}${f.streak ? ` · <span>${f.streak}-day streak</span>` : ""}</span></span>
+    <span class="together${f.together_today ? " on" : ""}"><b>${together}</b><small>${together === 1 ? "day together" : "days together"}</small></span>
+    ${removable ? `<button class="icon-button soft-x" data-act="unfriend" data-arg="${esc(f.id)}" aria-label="Remove ${esc(f.name || "this friend")}">${icon.close}</button>` : ""}</div>`;
+}
+
+/** Up to three friends and the days in a row you've both done the daily test. Opens Friends. */
+function friendStreaksCard() {
+  if (!friends?.length) return "";
+  const shown = [...friends].sort((a, b) => (b.together ?? 0) - (a.together ?? 0)
+    || Number(Boolean(b.done_today)) - Number(Boolean(a.done_today)) || a.name.localeCompare(b.name)).slice(0, 3);
+  return `<a class="card friend-streaks" href="#/friends">
+    <div class="card-head">${eyebrow("Friend streaks")}${friends.length > shown.length ? `<span class="more">All ${friends.length}</span>` : ""}</div>
+    ${shown.map((f) => friendRow(f)).join("")}
+  </a>`;
+}
+
+/** Sends the days this browser finished the daily test, then loads friends with their streaks. */
+async function loadFriends({ quiet = false } = {}) {
+  try {
+    const today = S.dayString();
+    if (S.data.days.length) await api.post("me/days", { days: S.data.days.slice(-1500), today }).catch(() => {});
+    friends = (await api.get(`friends?today=${today}`)).friends ?? [];
+  } catch (error) {
+    friends ??= [];
+    if (!quiet) toast(error.message, "bad");
+  }
   render({ background: true });
 }
 
@@ -731,7 +763,7 @@ function hideQuestion() {
     quiz.finished = true;
     S.data.xp += quiz.xp;
     // A test where every question was set to "Don't show" doesn't count for the streak.
-    if (quiz.mode === "daily" && quiz.firstTotal > 0) S.markDone(); else S.save();
+    if (quiz.mode === "daily" && quiz.firstTotal > 0) { S.markDone(); loadFriends({ quiet: true }); } else S.save();
     setTimeout(() => S.playEffect("finish"), 200);
   }
   render();
@@ -747,7 +779,7 @@ function nextQuestion() {
   if (quiz.index >= quiz.questions.length) {
     quiz.finished = true;
     S.data.xp += quiz.xp;
-    if (quiz.mode === "daily") S.markDone(); else S.save();
+    if (quiz.mode === "daily") { S.markDone(); loadFriends({ quiet: true }); } else S.save();
     setTimeout(() => S.playEffect("finish"), 200);
   }
   render();
